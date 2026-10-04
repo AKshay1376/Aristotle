@@ -66,15 +66,16 @@ export function healthSummary(version: string, memory: boolean, database: boolea
 }
 
 export function createReadinessProbe(url: string, publicKey: string) {
-  const client = createClient(url, publicKey, { global: { fetch: databaseFetch },
-    auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false } })
+  const endpoint = new URL('/rest/v1/rpc/aristotle_readiness', url)
   let cached: { until: number; available: boolean } | undefined
   return async () => {
     if (cached && cached.until > Date.now()) return cached.available
     let available = false
     try {
-      const { error } = await client.from('tracked_products').select('id').limit(0).abortSignal(AbortSignal.timeout(3_000))
-      available = !error
+      // This invoker RPC executes SELECT true in Postgres and has no access to user tables.
+      const response = await databaseFetch(endpoint, { method: 'GET',
+        headers: { apikey: publicKey, Accept: 'application/json' }, signal: AbortSignal.timeout(3_000) })
+      available = response.ok && await response.json() === true
     } catch { /* Dependency errors never escape readiness. */ }
     cached = { until: Date.now() + 10_000, available }
     return available

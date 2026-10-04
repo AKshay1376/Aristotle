@@ -13,7 +13,7 @@ async function load(path) {
 }
 const { resolveBackendConfig, backendForTask, LOCAL_BACKEND_URL } = await load('src/config/backendConfig.ts')
 const { parseRuntimeConfig, originAllowed } = await load('server/runtime.ts')
-const { verifyCloudUser, AccountLimiter, publicErrorMessage, healthSummary } = await load('server/production.ts')
+const { verifyCloudUser, AccountLimiter, publicErrorMessage, healthSummary, createReadinessProbe } = await load('server/production.ts')
 const { withSchedulerLease } = await load('server/shopping/tracking/lease.ts')
 const { databaseFetch, withDatabaseSignal } = await load('server/databaseTransport.ts')
 
@@ -83,6 +83,62 @@ test('production errors and diagnostics contain only normalized public fields', 
   assert.ok(!publicErrorMessage('secret-key/path/stack').includes('secret'))
   const health = healthSummary('0.1.0', true, true, true)
   assert.deepEqual(Object.keys(health).sort(), ['database', 'memory', 'ok', 'scheduler', 'version'])
+})
+test('readiness probes only its no-data RPC, accepts a healthy response, and caches it', async () => {
+  const originalFetch = globalThis.fetch
+  let requests = 0
+  globalThis.fetch = async (input, init) => {
+    requests++
+    assert.equal(String(input), 'https://project.example.com/rest/v1/rpc/aristotle_readiness')
+    assert.equal(init.method, 'GET')
+    assert.equal(init.redirect, 'error')
+    assert.equal(new Headers(init.headers).get('apikey'), 'public-placeholder')
+    assert.equal(new Headers(init.headers).has('authorization'), false)
+    assert.equal(init.signal.aborted, false)
+    return new Response('true', { status: 200, headers: { 'content-type': 'application/json' } })
+  }
+  try {
+    const probe = createReadinessProbe('https://project.example.com', 'public-placeholder')
+    assert.equal(await probe(), true)
+    assert.equal(await probe(), true)
+    assert.equal(requests, 1)
+  } finally { globalThis.fetch = originalFetch }
+})
+test('readiness treats unreachable, denied, and malformed responses as unavailable', async () => {
+  const originalFetch = globalThis.fetch
+  try {
+    for (const reply of [() => { throw new Error('unreachable') },
+      () => new Response('{"code":"PGRST301"}', { status: 401 }),
+      () => new Response('false', { status: 200 }),
+      () => new Response('not-json', { status: 200 })]) {
+      globalThis.fetch = reply
+      assert.equal(await createReadinessProbe('https://project.example.com', 'public-placeholder')(), false)
+    }
+  } finally { globalThis.fetch = originalFetch }
+})
+test('readiness has a three-second timeout and never queries a user-owned table', async () => {
+  const originalFetch = globalThis.fetch
+  let requests = 0
+  globalThis.fetch = (input, init) => {
+    requests++
+    assert.equal(String(input), 'https://project.example.com/rest/v1/rpc/aristotle_readiness')
+    return new Promise((resolve, reject) => {
+      init.signal.addEventListener('abort', () => reject(init.signal.reason), { once: true })
+    })
+  }
+  try {
+    const started = Date.now()
+    const probe = createReadinessProbe('https://project.example.com', 'public-placeholder')
+    assert.equal(await probe(), false)
+    assert.ok(Date.now() - started >= 2_800 && Date.now() - started < 4_500)
+    assert.equal(await probe(), false)
+    assert.equal(requests, 1)
+  } finally { globalThis.fetch = originalFetch }
+  const sql = await readFile('supabase/migrations/20261004000007_readiness_probe.sql', 'utf8')
+  assert.match(sql, /security invoker/)
+  assert.match(sql, /select true/i)
+  assert.match(sql, /grant execute on function public\.aristotle_readiness\(\) to anon/i)
+  assert.doesNotMatch(sql, /tracked_products|security definer|grant .* on .*table/i)
 })
 test('scheduler lease rejects unauthorized execution and prevents concurrent jobs', async () => {
   let held = false, releaseRun, calls = 0

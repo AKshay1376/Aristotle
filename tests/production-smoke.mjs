@@ -25,7 +25,13 @@ try {
   await writeFile(join(fixture, 'mock-auth.mjs'), `
     const realFetch = globalThis.fetch;
     globalThis.fetch = async (input, options) => {
-      const url = typeof input === 'string' ? input : input.url;
+      const url = input instanceof URL ? input.href : typeof input === 'string' ? input : input.url;
+      if (url === 'https://project.example.com/rest/v1/rpc/aristotle_readiness') {
+        const headers = new Headers(options?.headers ?? input.headers);
+        if (headers.get('apikey') !== 'public-smoke-placeholder') throw new Error('Readiness requires the public key.');
+        return new Response('true', { status: 200, headers: { 'Content-Type': 'application/json' } });
+      }
+      if (url.startsWith('https://project.example.com/rest/v1/')) throw new Error('Unexpected database route.');
       if (url === 'https://project.example.com/auth/v1/user') {
         const headers = new Headers(options?.headers ?? input.headers);
         const valid = headers.get('Authorization') === 'Bearer verified-smoke-session';
@@ -60,9 +66,9 @@ try {
   assert.ok(!JSON.stringify(data).includes('private-smoke-placeholder'))
   assert.ok(!JSON.stringify(data).includes('project.example.com'))
   const readiness = await fetch(`${base}/readiness`)
-  assert.equal(readiness.status, 503) // Reserved example hostname is deliberately unreachable.
+  assert.equal(readiness.status, 200) // The test transport simulates a healthy, no-data PostgREST RPC.
   const ready = await readiness.json()
-  assert.equal(ready.database, 'unavailable')
+  assert.equal(ready.database, 'available')
   assert.ok(!JSON.stringify(ready).includes('project.example.com'))
   for (const path of ['/api/ask', '/api/tracking/due', '/api/memory/ask', '/api/analyze-video/progress?id=bad']) {
     const isGet = path.includes('progress')
