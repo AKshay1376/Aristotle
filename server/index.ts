@@ -74,6 +74,7 @@ const limiter = new AccountLimiter()
 const errorCategories = new WeakMap<ServerResponse, string>()
 let askRequestCount = 0
 let applyRequestCount = 0
+const emailConfirmedHtml = '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Email confirmed</title></head><body><main><h1>Email confirmed</h1><p>Your email has been confirmed. You can close this tab and return to Aristotle.</p></main></body></html>'
 
 function sendJson(res: ServerResponse, status: number, value: unknown, origin?: string) {
   if (runtime.production && value && typeof value === 'object' && 'error' in value) {
@@ -127,10 +128,21 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse) {
   }
   const path = requestUrl.pathname
   const context = requestContext.getStore()
-  if (context) context.route = ['/health', '/readiness', '/api/analyze-video', '/api/analyze-video/progress',
+  if (context) context.route = ['/health', '/readiness', '/auth/confirmed', '/api/analyze-video', '/api/analyze-video/progress',
     '/api/analyze-article', '/api/analyze-x', '/api/analyze-product', '/api/compare-product', '/api/recommend-products',
     '/api/ask', '/api/apply', ...memoryPaths, ...['list', 'create', 'check', 'toggle', 'delete', 'events', 'ack', 'due']
       .map((action) => `/api/tracking/${action}`)].includes(path) ? path : 'unknown'
+  if (req.method === 'GET' && path === '/auth/confirmed') {
+    res.writeHead(200, {
+      'Content-Type': 'text/html; charset=utf-8',
+      'Cache-Control': 'no-store',
+      'X-Content-Type-Options': 'nosniff',
+      'Content-Security-Policy': "default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+      'Referrer-Policy': 'no-referrer',
+    })
+    res.end(emailConfirmedHtml)
+    return
+  }
   const origin = req.headers.origin
   if ((origin && !originAllowed(origin, config.extensionId)) ||
     (!(req.method === 'GET' && (path === '/health' || path === '/readiness')) && origin !== allowedOrigin)) {

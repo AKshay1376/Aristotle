@@ -32,6 +32,22 @@ try {
     await new Promise((done) => setTimeout(done, 50))
   }
   const base = `http://127.0.0.1:${port}` // Private listener behind the required HTTPS proxy.
+  const confirmed = await fetch(`${base}/auth/confirmed`)
+  assert.equal(confirmed.status, 200)
+  assert.match(confirmed.headers.get('content-type'), /^text\/html; charset=utf-8$/i)
+  assert.equal(confirmed.headers.get('cache-control'), 'no-store')
+  assert.equal(confirmed.headers.get('x-content-type-options'), 'nosniff')
+  assert.equal(confirmed.headers.get('referrer-policy'), 'no-referrer')
+  assert.equal(confirmed.headers.get('content-security-policy'),
+    "default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+  assert.equal(confirmed.headers.get('access-control-allow-origin'), null)
+  const html = await confirmed.text()
+  assert.match(html, /<title>Email confirmed<\/title>/)
+  assert.match(html, /Your email has been confirmed\. You can close this tab and return to Aristotle\./)
+  assert.doesNotMatch(html, /<script|<style|https?:\/\//i)
+  const publicNavigation = await fetch(`${base}/auth/confirmed`, { headers: { Origin: 'https://example.com' } })
+  assert.equal(publicNavigation.status, 200)
+  assert.equal(publicNavigation.headers.get('access-control-allow-origin'), null)
   const health = await fetch(`${base}/health`)
   assert.equal(health.status, 200)
   const data = await health.json()
