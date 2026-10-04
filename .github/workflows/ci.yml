@@ -1,0 +1,34 @@
+name: Release checks
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        node: [22, 24]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+      - run: npm run server:smoke
+      - run: npm run server:smoke:production
+      - run: npm run server:smoke:health-only
+      - run: npm run security:scan
+      - run: npm run build:production
+        env:
+          VITE_ATREUS_BACKEND_URL: https://api.example.com
+          VITE_SUPABASE_URL: https://project.example.com
+          VITE_SUPABASE_ANON_KEY: public-ci-placeholder
+      - run: npm run security:scan:production
+      - run: npm audit --audit-level=low
+      # Verification only. Publishing and deployment require a separate reviewed release.

@@ -1,0 +1,12 @@
+node_modules/
+.npm-cache/
+dist/
+dist-production/
+server-dist/
+.vite/
+*.local
+.env
+.atreus-tracking.json
+.atreus-tracking.json.*.tmp
+.env.*
+!.env.example

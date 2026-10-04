@@ -1,0 +1,33 @@
+{
+  "manifest_version": 3,
+  "name": "Aristotle",
+  "version": "0.1.0",
+  "description": "Your intelligence layer for the web.",
+  "content_security_policy": { "extension_pages": "script-src 'self'; object-src 'self'" },
+  "permissions": ["sidePanel", "tabs", "scripting", "webRequest", "storage", "alarms", "notifications"],
+  "host_permissions": ["http://*/*", "https://*/*"],
+  "action": {
+    "default_title": "Toggle Aristotle"
+  },
+  "commands": {
+    "toggle-aristotle": { "suggested_key": { "default": "Alt+Shift+Y" }, "description": "Toggle floating Aristotle" },
+    "open-command-palette": { "suggested_key": { "default": "Alt+Shift+P" }, "description": "Open Aristotle Command Palette" },
+    "open-side-panel": { "suggested_key": { "default": "Alt+Shift+A" }, "description": "Open Aristotle side panel" }
+  },
+  "icons": { "128": "icon128.png" },
+  "side_panel": {
+    "default_path": "index.html"
+  },
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "content_scripts": [
+    {
+      "matches": ["http://*/*", "https://*/*"],
+      "js": ["contentScript.js"],
+      "run_at": "document_idle"
+    }
+  ],
+  "minimum_chrome_version": "116"
+}
